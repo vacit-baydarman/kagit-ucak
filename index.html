@@ -492,20 +492,29 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { pau
 // Eğme izni: önce sayfanın (Claude) izni, sonra iPhone'un kendi izni
 const coarse = matchMedia('(pointer:coarse)').matches; let perms = null, pstate = null; const framed = window.top !== window;
 const say = t => { $('msg').textContent = t; $('msg').hidden = !t; };
-$('how').textContent = coarse ? 'Parmağını sürükleyerek yönlendir. Hava akımları yükseltir, dalış hızlandırır. Yere değme.' : 'Ok tuşları ya da fareyle sürükleyerek yönlendir. Hava akımları yükseltir, dalış hızlandırır. Yere değme.';
-if (coarse) $('goTilt').hidden = false;
+$('how').textContent = coarse ? 'Telefonu eğerek ya da parmağını sürükleyerek yönlendir. Hava akımları yükseltir, dalış hızlandırır. Yere değme.' : 'Ok tuşları ya da fareyle sürükleyerek yönlendir. Hava akımları yükseltir, dalış hızlandırır. Yere değme.';
+if (coarse) { const t = $('goTilt'), g = $('go'); t.hidden = false; t.className = 'main'; g.className = ''; g.textContent = 'Parmakla uç'; g.before(t); }
 (async () => {
   try { perms = await window.claude?.use?.('permissions'); pstate = await perms?.state?.('motion'); } catch {}
-  if (pstate === 'unavailable') { $('goTilt').hidden = true; if (coarse) say('Eğerek oynamak için sayfayı telefonunun Safari ya da Chrome tarayıcısında aç.'); }
+  if (pstate === 'unavailable') { $('goTilt').hidden = true; $('go').className = 'main'; if (coarse) say('Eğerek oynamak için sayfayı telefonunun Safari ya da Chrome tarayıcısında aç.'); }
 })();
 $('goTilt').onclick = async () => {
-  const fail = () => { useTilt = false; say(framed ? 'Hareket sensörü bu sayfada çalışmıyor. iOS 26.0 ve 26.1’de oyunu kendi adresinde açman gerekir. “Uç” ile parmakla oynayabilirsin.' : !isSecureContext ? 'Sensör için adres https ile başlamalı.' : 'Sensöre izin verilmedi. Safari’yi tamamen kapatıp sayfayı yeniden aç ve izin ver. “Uç” ile parmakla oynayabilirsin.'); };
+  // iPhone izin penceresini yalnızca dokunuşun hemen içinde açar: önce izin, sonra her şey
+  const D = [window.DeviceOrientationEvent, window.DeviceMotionEvent].find(d => d && d.requestPermission);
+  let info = D ? '' : 'izin gerekmiyor';
+  const ask = D && !(perms?.request && pstate !== 'granted') ? D.requestPermission() : null;
   sfx.start();
+  const fail = () => {
+    useTilt = false;
+    say((framed ? 'Hareket sensörü bu sayfada çalışmıyor. iOS 26.0 ve 26.1’de oyunu kendi adresinde açman gerekir.'
+      : !isSecureContext ? 'Sensör için adres https ile başlamalı.'
+      : info === 'denied' ? 'iPhone bu site için izni kapalı tutuyor. Safari’yi uygulama geçişinden yukarı kaydırıp kapat, sayfayı yeniden aç ve “İzin Ver”e dokun.'
+      : 'Sensörden veri gelmedi. Sayfayı Safari’de açtığından emin ol.') + ' (Durum: ' + (info || 'yanıt yok') + ')');
+  };
   try {
     if (perms?.request && pstate !== 'granted') { await perms.request(['motion']); pstate = await perms.state?.('motion'); }
-    const D = window.DeviceOrientationEvent;
-    if (D?.requestPermission && await D.requestPermission() !== 'granted') return fail();
-  } catch { return fail(); }
+    if (D) { info = await (ask || D.requestPermission()); if (info !== 'granted') return fail(); }
+  } catch (e) { info = e?.name || 'hata'; return fail(); }
   removeEventListener('deviceorientation', onTilt); addEventListener('deviceorientation', onTilt); tiltSeen = 0; say('Sensör bekleniyor…');
   const t0 = performance.now(), wait = setInterval(() => {   // ilk veri gelince başla
     if (mode !== 'menu') return clearInterval(wait);
